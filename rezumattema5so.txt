@@ -1,0 +1,7 @@
+-pe windows, configurarea proceselor si a handle-urilor este mai complicate
+
+-linux ofera o implementare mai simpla datorita functiei fork()
+
+-windows poate reproduce acelasi comportament, dar necesita mai mult cod pentru procese si pipe-uri
+
+-tema ajuta la intelegerea comunicarii intre procese si a mecanismelor de ipc pe sisteme de operare diferite

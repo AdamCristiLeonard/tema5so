@@ -1,0 +1,178 @@
+#ifdef _WIN32
+// cod Windows
+#else
+// cod Linux/macOS
+#endif
+#include <iostream>
+#include <vector>
+using namespace std;
+
+// UTILITAR PENTRU NUMERE PRIME
+bool isPrime(int n) {
+    if (n < 2) return false;
+    for (int i = 2; i * i <= n; i++)
+        if (n % i == 0) return false;
+    return true;
+}
+
+// LINUX / macOS 
+#ifndef _WIN32
+
+#include <unistd.h>
+#include <sys/wait.h>
+
+int main() {
+    const int PROC = 10;
+    const int INTERVAL = 1000;
+
+    int p2c[PROC][2];   
+    int c2p[PROC][2];   
+
+    for (int i = 0; i < PROC; i++) {
+        pipe(p2c[i]);
+        pipe(c2p[i]);
+
+        pid_t pid = fork();
+
+        if (pid == 0) {
+            close(p2c[i][1]);  
+            close(c2p[i][0]);  
+
+            int start, end;
+            read(p2c[i][0], &start, sizeof(int));
+            read(p2c[i][0], &end, sizeof(int));
+
+            vector<int> primes;
+            for (int n = start; n <= end; n++)
+                if (isPrime(n)) primes.push_back(n);
+
+            int count = primes.size();
+            write(c2p[i][1], &count, sizeof(int));
+            write(c2p[i][1], primes.data(), count * sizeof(int));
+
+            exit(0);
+        }
+        else {
+            close(p2c[i][0]);
+            close(c2p[i][1]);
+        }
+    }
+
+    for (int i = 0; i < PROC; i++) {
+        int start = i * INTERVAL + 1;
+        int end = (i + 1) * INTERVAL;
+
+        write(p2c[i][1], &start, sizeof(int));
+        write(p2c[i][1], &end, sizeof(int));
+    }
+
+    for (int i = 0; i < PROC; i++) {
+        int count;
+        read(c2p[i][0], &count, sizeof(int));
+
+        vector<int> primes(count);
+        read(c2p[i][0], primes.data(), count * sizeof(int));
+
+        cout << "Proces " << i << ": ";
+        for (int p : primes) cout << p << " ";
+        cout << "\n";
+    }
+
+    for (int i = 0; i < PROC; i++) wait(NULL);
+
+    return 0;
+}
+
+#endif  // LINUX
+
+// WINDOWS 
+#ifdef _WIN32
+
+#include <windows.h>
+
+void run_child(HANDLE hIn, HANDLE hOut) {
+    DWORD bytes;
+    int start, end;
+
+    ReadFile(hIn, &start, sizeof(int), &bytes, NULL);
+    ReadFile(hIn, &end, sizeof(int), &bytes, NULL);
+
+    vector<int> primes;
+    for (int n = start; n <= end; n++)
+        if (isPrime(n)) primes.push_back(n);
+
+    int count = primes.size();
+    WriteFile(hOut, &count, sizeof(int), &bytes, NULL);
+    WriteFile(hOut, primes.data(), count * sizeof(int), &bytes, NULL);
+}
+
+int main(int argc, char* argv[]) {
+
+    if (argc == 2 && string(argv[1]) == "child") {
+        HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE);
+        HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+        run_child(hIn, hOut);
+        return 0;
+    }
+
+    const int PROC = 10;
+    const int INTERVAL = 1000;
+
+    HANDLE p2cR[PROC], p2cW[PROC];
+    HANDLE c2pR[PROC], c2pW[PROC];
+    PROCESS_INFORMATION pi[PROC];
+
+    for (int i = 0; i < PROC; i++) {
+
+        SECURITY_ATTRIBUTES sa = { sizeof(SECURITY_ATTRIBUTES), NULL, TRUE };
+
+        CreatePipe(&p2cR[i], &p2cW[i], &sa, 0);
+        CreatePipe(&c2pR[i], &c2pW[i], &sa, 0);
+
+        STARTUPINFO si = { sizeof(si) };
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = p2cR[i];
+        si.hStdOutput = c2pW[i];
+
+        CreateProcess(
+            NULL, (LPSTR)"prime_crossplatform.exe child",
+            NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi[i]
+        );
+
+        CloseHandle(p2cR[i]);
+        CloseHandle(c2pW[i]);
+    }
+
+    for (int i = 0; i < PROC; i++) {
+        DWORD bytes;
+        int start = i * INTERVAL + 1;
+        int end = (i + 1) * INTERVAL;
+
+        WriteFile(p2cW[i], &start, sizeof(int), &bytes, NULL);
+        WriteFile(p2cW[i], &end, sizeof(int), &bytes, NULL);
+    }
+
+    for (int i = 0; i < PROC; i++) {
+        DWORD bytes;
+        int count;
+
+        ReadFile(c2pR[i], &count, sizeof(int), &bytes, NULL);
+
+        vector<int> primes(count);
+        ReadFile(c2pR[i], primes.data(), count * sizeof(int), &bytes, NULL);
+
+        cout << "Proces " << i << ": ";
+        for (int p : primes) cout << p << " ";
+        cout << "\n";
+    }
+
+    for (int i = 0; i < PROC; i++) {
+        WaitForSingleObject(pi[i].hProcess, INFINITE);
+        CloseHandle(pi[i].hProcess);
+        CloseHandle(pi[i].hThread);
+    }
+
+    return 0;
+}
+
+#endif  // WINDOWS
